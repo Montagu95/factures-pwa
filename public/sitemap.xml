@@ -87,7 +87,14 @@
 
   <url>
     <loc>https://www.meignant.net/articles/ethnopsychanalyse.html</loc>
-    <lastmod>2026-11-12</lastmod>
+    <lastmod>2026-12-06</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.7</priority>
+  </url>
+
+  <url>
+    <loc>https://www.meignant.net/articles/psychotherapie-analytique-approche-systemique.html</loc>
+    <lastmod>2026-12-06</lastmod>
     <changefreq>yearly</changefreq>
     <priority>0.7</priority>
   </url>
