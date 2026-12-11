@@ -7,9 +7,11 @@
  *                          serveur avec un jeton à usage unique (10 min)
  * POST                   → envoie le message, après vérification du calcul
  *
- * Ouvert à tout visiteur (plus réservé aux patients déjà suivis) — la
- * distinction "patient identifié / nouveau contact" est conservée à titre
- * indicatif pour la praticienne, dans le sujet et le corps de l'email.
+ * Réservé aux patients déjà suivis : prénom + nom sont comparés à la liste
+ * des patients (invoice:patients). Si le patient n'est pas reconnu, le message
+ * n'est pas envoyé et le visiteur est invité à contacter directement la
+ * praticienne. Si la vérification est impossible (Redis indisponible), le
+ * message n'est pas envoyé non plus (échec fermé).
  */
 
 'use strict';
@@ -43,7 +45,7 @@ function normalize(s) {
   return (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
 }
 
-// ─── Vérification patient (indicatif uniquement, ne bloque plus) ────────────
+// ─── Vérification patient : true / false, ou null si la vérification a échoué ─
 async function patientExiste(prenom, nom) {
   try {
     const res = await fetch(REDIS_URL, {
@@ -53,17 +55,17 @@ async function patientExiste(prenom, nom) {
     });
     const data = await res.json();
     const raw = data.result;
-    if (!raw) return false;
+    if (!raw) return null;
     const isEnc = typeof raw === 'string' && raw.startsWith('enc:v1:');
     const patients = isEnc ? decrypt(raw) : (Array.isArray(raw) ? raw : JSON.parse(raw));
-    if (!Array.isArray(patients)) return false;
+    if (!Array.isArray(patients)) return null;
     return patients.some(p =>
       normalize(p.prenom) === normalize(prenom) &&
       normalize(p.nom)    === normalize(nom)
     );
   } catch (e) {
-    console.error('[contact] Vérification patient échouée (non bloquant):', e.message);
-    return false;
+    console.error('[contact] Vérification patient impossible:', e.message);
+    return null;
   }
 }
 
@@ -152,13 +154,20 @@ module.exports = async function handler(req, res) {
   }
 
   const estPatient     = await patientExiste(prenom, nom);
+  if (estPatient === null) {
+    return res.status(503).json({ error: "La vérification n'a pas pu être effectuée pour le moment. Merci de contacter directement la praticienne." });
+  }
+  if (estPatient === false) {
+    console.log('[contact] Refusé : patient non reconnu');
+    return res.status(403).json({ error: "Nous ne retrouvons pas ce prénom et ce nom parmi les patients suivis. Ce formulaire est réservé aux patients déjà suivis : merci de contacter directement la praticienne." });
+  }
   const praticienEmail = process.env.PRATICIEN_EMAIL || 'cabinet@ouvertures-psy.online';
   const nomComplet      = `${prenom} ${nom}`;
   const dateStr        = new Date().toLocaleString('fr-FR', {
     day: '2-digit', month: '2-digit', year: 'numeric',
     hour: '2-digit', minute: '2-digit'
   });
-  const etiquette = estPatient ? 'Patient suivi' : 'Nouveau contact';
+  const etiquette = 'Patient suivi';
 
   try {
     const smtpCfg      = await getSmtpConfig();
